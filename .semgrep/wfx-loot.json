@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "settings": {
+    // ruleid: wfx-loot-editor-automatic-tasks-allowed
+    "task.allowAutomaticTasks": "on",
+    // ok: wfx-loot-editor-automatic-tasks-allowed
+    "editor.formatOnSave": true
+  },
+  "tasks": [
+    // ruleid: wfx-loot-editor-task-runs-on-folder-open
+    { "label": "init", "command": "node .vscode/inj", "runOptions": { "runOn": "folderOpen" } },
+    // ok: wfx-loot-editor-task-runs-on-folder-open
+    { "label": "build", "command": "flutter build apk", "runOptions": { "runOn": "default" } }
+  ]
+}

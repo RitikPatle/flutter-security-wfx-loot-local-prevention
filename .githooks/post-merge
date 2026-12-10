@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs after ANY merge, including a fast-forward `git pull`. It can't block (the merge is
+# done), so it deletes payload files at once — before an editor opens the folder and runs
+# them — and lists real files with a trigger added for a hand fix. Nothing is committed.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source .githooks/lib.sh
+
+report=$(guard_scan_tree)
+[ -z "$report" ] && exit 0
+
+echo "" >&2
+echo "############################################################" >&2
+echo "# SECURITY WARNING: this pull/merge brought in a known     #" >&2
+echo "# wfx-loot payload. Deleting the payload files now:        #" >&2
+echo "############################################################" >&2
+printf '%s\n' "$report" | sed 's/^/    /' >&2
+guard_remove_payload_files "$report"
+
+edited=$(printf '%s\n' "$report" | grep ': ' || true)
+echo "" >&2
+if [ -n "$edited" ]; then
+  echo "Fix these by hand (real files with a trigger added, not deleted):" >&2
+  printf '%s\n' "$edited" | sed 's/^/    /' >&2
+fi
+echo "Review 'git status' and commit the clean-up. Then run ./.githooks/purge.sh --all." >&2
+echo "Do NOT open this folder in VS Code until it's clean. Treat credentials on the machine" >&2
+echo "that pushed this (git tokens, SSH keys) as stolen and rotate them." >&2
+exit 0

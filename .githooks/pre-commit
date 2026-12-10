@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Blocks a commit that would stage a wfx-loot payload — the earliest checkpoint.
+# Then runs gitleaks on the staged changes when it is installed.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source .githooks/lib.sh
+
+if ! guard_check_index; then
+  echo "" >&2
+  echo "Commit rejected: staged changes match a known wfx-loot payload pattern." >&2
+  echo "Unstage or remove the offending file(s) — don't bypass this check." >&2
+  exit 1
+fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  config_args=()
+  [ -f .gitleaks.toml ] && config_args=(--config .gitleaks.toml)
+  if ! gitleaks git --pre-commit --staged --redact --no-banner --log-level warn "${config_args[@]+"${config_args[@]}"}"; then
+    echo "" >&2
+    echo "Commit rejected: gitleaks found a possible secret. Remove it (and rotate it if it was real)." >&2
+    exit 1
+  fi
+fi
+exit 0

@@ -1,0 +1,91 @@
+name: wfx-loot guard
+
+# Server-side copy of the .githooks checks. Local hooks only protect clones that ran
+# .githooks/setup.sh and can be skipped with --no-verify; this check can't. Make it a
+# REQUIRED status check in branch protection. It never fixes or rewrites anything —
+# locally, ./.githooks/purge.sh --all finds a payload and --fix removes it.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to a commit SHA, not a movable tag, so a compromised tag can't change what runs.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan this branch's files
+        run: |
+          set -euo pipefail
+          source .githooks/lib.sh
+          report=$(guard_scan_tree HEAD)
+          if [ -n "$report" ]; then
+            echo "::error::This branch contains a known wfx-loot payload:"
+            printf '%s\n' "$report" | sed 's/^/    /'
+            exit 1
+          fi
+          echo "No payload files or triggers found."
+
+      - name: Scan the commits being pushed or reviewed
+        # Event values reach the script through env, never pasted into it.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          source .githooks/lib.sh
+          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            range=("$BASE_SHA..$HEAD_SHA")
+          else
+            # New branch or force-push: only commits no other branch already has, so old,
+            # already-removed payload commits in shared history don't fail every new branch.
+            mapfile -t others < <(git for-each-ref --format='%(objectname) %(refname)' refs/remotes/origin \
+              | awk -v me="refs/remotes/origin/$BRANCH" '$2 != me && $2 !~ /\/HEAD$/ { print $1 }')
+            if [ "${#others[@]}" -gt 0 ]; then
+              range=("$HEAD_SHA" --not "${others[@]}")
+            else
+              range=(-1 "$HEAD_SHA")
+            fi
+          fi
+          if ! report=$(guard_check_commits "${range[@]}"); then
+            echo "::error::Commits here add a known wfx-loot payload:"
+            printf '%s\n' "$report" | sed 's/^/    /'
+            exit 1
+          fi
+          echo "No commit here adds a payload."
+
+      - name: Semgrep wfx-loot rules (tested, then run)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet semgrep==1.188.0
+          semgrep --test --config .semgrep/wfx-loot.yml .semgrep/wfx-loot.json
+          semgrep --test --config .semgrep/wfx-loot.yml .semgrep/wfx-loot.gradle.kts
+          semgrep scan --config .semgrep/wfx-loot.yml --metrics=off --error
+
+      - name: Development-only paths stay off protected branches
+        env:
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          source .githooks/lib.sh
+          if ! guard_is_protected_branch "$BRANCH"; then
+            echo "$BRANCH is not a protected branch — skipped."
+            exit 0
+          fi
+          found=$(guard_dev_only_paths_at HEAD)
+          if [ -n "$found" ]; then
+            echo "::error::Development-only paths are tracked on $BRANCH:"
+            printf '%s\n' "$found" | sed 's/^/    /'
+            exit 1
+          fi
+          echo "No development-only paths here."

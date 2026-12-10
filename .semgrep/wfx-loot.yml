@@ -1,0 +1,52 @@
+# Semgrep rules for the wfx-loot repository-poisoning attack. A second, independent detector
+# next to .githooks/lib.sh: these rules read JSON and Gradle files structurally.
+# Run:  semgrep scan --config .semgrep/wfx-loot.yml --error
+# Test: semgrep --test --config .semgrep/wfx-loot.yml .semgrep/wfx-loot.json
+#       semgrep --test --config .semgrep/wfx-loot.yml .semgrep/wfx-loot.gradle.kts
+rules:
+  - id: wfx-loot-editor-task-runs-on-folder-open
+    languages: [json]
+    severity: ERROR
+    message: >-
+      An editor task is set to run automatically when the folder opens. This is how the
+      wfx-loot payload starts a hidden script on every developer machine. Delete the task (and
+      any loader file next to it), keep .vscode/ out of git, and rotate credentials if it ran.
+    patterns:
+      - pattern-inside: |
+          {..., "runOn": $V, ...}
+      - pattern: $V
+      - metavariable-regex:
+          metavariable: $V
+          regex: '^"folderOpen"$'
+
+  - id: wfx-loot-editor-automatic-tasks-allowed
+    languages: [json]
+    severity: ERROR
+    message: >-
+      Automatic editor tasks are switched on, which removes VS Code's safety prompt. The
+      wfx-loot payload uses this so its folder-open task runs silently. Remove the setting.
+    patterns:
+      - pattern-inside: |
+          {..., "task.allowAutomaticTasks": $V, ...}
+      - pattern: $V
+      - metavariable-regex:
+          metavariable: $V
+          regex: '^(true|"on")$'
+
+  - id: wfx-loot-gradle-runs-outside-command
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A Gradle file runs an outside command or hooks into preBuild. A Flutter build never needs
+      this; the wfx-loot payload uses it to run a dropped script on every build, including CI.
+      Remove the line, and the script it runs.
+    paths:
+      include:
+        - "*.gradle"
+        - "*.gradle.kts"
+    pattern-either:
+      - pattern-regex: '\b(commandLine|ProcessBuilder|providers\.exec)\b'
+      - pattern-regex: 'Runtime\.getRuntime\(\)'
+      - pattern-regex: '(^|[^\w.])exec\s*[({]'
+      - pattern-regex: 'preBuild.*(dependsOn|doFirst|doLast|finalizedBy)'
+      - pattern-regex: '(android|\.\.)/service\b'

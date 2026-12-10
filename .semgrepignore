@@ -1,0 +1,3 @@
+# Test fixtures for .semgrep/wfx-loot.yml contain the payload on purpose.
+.semgrep/wfx-loot.json
+.semgrep/wfx-loot.gradle.kts

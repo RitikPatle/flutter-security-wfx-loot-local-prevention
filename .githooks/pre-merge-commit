@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Blocks finishing a (non-fast-forward) merge whose result carries a wfx-loot payload.
+# The merge is not undone: fix the files and commit, or run `git merge --abort`.
+# Fast-forward pulls never reach this hook — post-merge covers them.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source .githooks/lib.sh
+
+if ! guard_check_index; then
+  echo "" >&2
+  echo "Merge rejected: the merge result matches a known wfx-loot payload pattern." >&2
+  echo "Fix the file(s) and commit to finish, or run 'git merge --abort'." >&2
+  exit 1
+fi
+exit 0
